@@ -1,248 +1,211 @@
-# NexusAI
+# NexusAI — Security Vulnerability Copilot & Agentic RAG Platform
 
-## Project Overview
+NexusAI is a full-stack AI security engineering application that helps developers and security analysts triage vulnerability findings, retrieve grounded security guidance from a multi-format knowledge base, calculate deterministic risk scores, and generate evidence-backed remediation plans.
 
-NexusAI is a production-oriented multi-provider LLM chat application built to demonstrate robust system design, asynchronous telemetry ingestion, and real-time observability. 
+---
 
-This project was developed as an engineering assignment to build a chat interface backed by an automatic inference instrumentation pipeline. It showcases core engineering concepts including SDK abstraction, non-blocking telemetry batching, database relational modeling, and real-time streaming.
+## 1. Problem Statement & Why NexusAI Was Built
 
-## Features
+Security scanners (SAST, DAST, SCA, SARIF reports) generate large volumes of findings, but raw scanner output rarely answers the questions developers need most:
 
-### Core Features
-- Multi-turn conversations
-- Conversation history tracking
-- Resume previous conversations
-- Cancel response generation
-- Real-time streaming responses via SSE
-- Markdown rendering with syntax highlighting
-- Global search across conversations and metadata
-- Server-side cursor and page-based pagination
-- Export telemetry logs (CSV/JSON generation)
+- *What is actually wrong in this code?*
+- *How likely is it to be exploited in practice?*
+- *Which findings matter most given our business context?*
+- *How should we fix it cleanly, and how do we verify the fix?*
 
-### Observability
-- Latency tracking and dashboarding
-- Throughput monitoring (Requests Per Minute/Second)
-- Error and cancellation analytics
-- Token usage tracking (Prompt and Completion)
-- Recent telemetry logs feed
-- SDK telemetry batching metrics (Queue size, flush tracking)
+Relying purely on a raw LLM prompt creates hallucinations, unverified severity guesses, and data-isolation risks. NexusAI was built to combine **deterministic security engineering** (CVSS v3.1/v4.0, FIRST EPSS, explicit business-context weights) with **grounded Retrieval-Augmented Generation (RAG)** and a **controlled 5-stage AI workflow** behind strict authentication and multi-tenant isolation.
 
-### SDK Features
-- Automatic instrumentation of LLM calls
-- Distributed Request IDs
-- Correlation IDs
-- Session IDs
-- Automatic token calculation
-- Latency calculation
-- Unified provider abstraction layer
-- Background in-memory batching ingestion
-- Retry logic for failed telemetry flushes
-- Automatic PII redaction (Emails, Phone numbers)
+---
 
-### Security
-- JWT-based authentication
-- Protected API routes
-- Configurable environment-based credentials
-- Rate limiting on chat generation
+## 2. Key Features
 
-### Deployment
-- Docker and Docker Compose support
-- Containerized frontend and backend environments
-- Environment variable configuration
+- **Structured Vulnerability Triage:** Uses Groq (`openai/gpt-oss-20b`) with strict Pydantic JSON schema validation (`VulnerabilityAnalysisResponse`) to produce summary, root cause, impact, exploitation conditions, remediation, and validation steps.
+- **Local RAG & Multi-Format Security Knowledge Base:** Ingests **PDF, TXT, Markdown, JSON, and SARIF 2.1.0** files plus **NVD** and **GitHub Security Advisories**, embeds chunks locally using `BAAI/bge-small-en-v1.5`, and stores them in persistent **ChromaDB** with owner-level isolation.
+- **Deterministic Risk Assessment Engine:** Evaluates **CVSS v3.1 & v4.0** vectors (`cvss` library), fetches live **FIRST EPSS** exploitation probability, applies business-context weights and capped compensating-control reductions, and separates official CVSS/EPSS metrics from the internal composite risk score.
+- **Evidence-Backed AI Remediation:** Generates step-by-step code remediation plans grounded in retrieved RAG chunks, filters out fabricated citations, and flags `NEEDS_REVIEW` when code or knowledge evidence is insufficient.
+- **Controlled 5-Stage Security Workflow Orchestration:** Coordinates `Triage -> Research -> Risk Assessment -> Remediation -> Review` with transient-error retries, partial-failure resilience, SQLite WAL state persistence (`workflows.db`), and idempotency-key deduplication.
+- **Security Dashboard & Report Exports:** Real-time metrics, severity/priority distributions, trend analytics, and downloadable **CSV** (with spreadsheet formula-injection neutralization) and **PDF** (`pdfkit`) reports.
+- **Multi-User Isolation & Security Hardening:** JWT authentication, `X-Service-Key` internal service authentication, per-owner filtering across SQLite/Prisma and ChromaDB, rate limiting, CORS allowlisting, and security response headers.
 
-## Provider Support
+---
 
-The underlying SDK architecture fully supports multiple LLM providers:
-- Groq
-- OpenAI
-- Gemini
-- Anthropic
+## 3. Technology Stack
 
-However, the hosted demo is currently configured to use Groq with the `llama-3.3-70b-versatile` model by default. Additional providers can be enabled locally by adding their respective API keys to the backend environment variables.
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS, Recharts, Lucide Icons, Sonner |
+| **API Gateway / Backend** | Node.js, Express 5, TypeScript, Prisma ORM, SQLite (`better-sqlite3`), JWT (`jsonwebtoken`), `express-rate-limit`, `multer`, `pdfkit`, Pino |
+| **AI & Risk Microservice** | Python 3.12, FastAPI, Pydantic v2, Uvicorn, Groq SDK (`openai/gpt-oss-20b`), `sentence-transformers` (`BAAI/bge-small-en-v1.5`), ChromaDB, `pypdf`, `cvss`, `httpx` |
+| **Testing & Verification** | `pytest`, `pytest-asyncio`, Node.js `tsx` test suites, `playwright-core` (Chromium E2E), `oxlint` |
+| **Deployment** | Docker, Docker Compose (internal-only `ai-service` network boundary) |
 
-## Technology Stack
+---
 
-- Frontend: React 18, Vite, TailwindCSS, Recharts
-- Backend: Node.js, Express, Pino (Logging)
-- Database: SQLite, Prisma ORM
-- Authentication: JSON Web Tokens (JWT)
-- SDK: Axios, Official Provider SDKs
-- Observability: Recharts, Custom Ingestion Pipeline
-- Deployment: Docker, Docker Compose
+## 4. Architecture Diagram
 
-## Project Structure
-
-- `backend/` - Contains the Express server, SDK, database models, and API routes.
-  - `prisma/` - Database schema and migration artifacts.
-  - `src/` - API endpoints and middleware logic.
-  - `src/sdk/` - Custom InstrumentLLM and Batching SDK wrapper.
-- `frontend/` - Contains the React client application.
-  - `src/components/` - UI elements including Chat, Sidebar, and MetadataPanel.
-  - `src/api.ts` - Axios client configurations and interceptors.
-
-## Architecture Overview
-
-The system is decoupled into specific functional layers:
-
-- Frontend: A React SPA that handles UI state, streaming LLM responses, and rendering observability metrics.
-- Backend: An Express API that manages authentication, routes LLM requests, and processes database operations.
-- SDK: A custom wrapper intercepting LLM requests to provide unified streaming and telemetry extraction.
-- Telemetry: An in-memory batching queue that collects metadata without blocking the primary event loop.
-- Database: SQLite managed by Prisma ORM for relational persistence.
-- Streaming: Server-Sent Events (SSE) connecting the backend chunk generation directly to the frontend client.
-
-## SDK Design
-
-The SDK acts as a proxy between the backend route handlers and external LLM providers. When a request is initiated, the SDK:
-1. Normalizes the request payload for the specified provider.
-2. Generates unique Request, Correlation, and Session IDs.
-3. Records a start timestamp.
-4. Initiates a streaming connection with the provider.
-5. Emits text chunks back to the client via an exposed callback.
-6. Upon completion, calculates final latency and token usage.
-7. Scrubs personally identifiable information (PII).
-8. Pushes the telemetry payload into the `BatchingIngester` queue.
-
-The in-memory queue flushes logs to the backend ingestion API every 5 seconds or upon reaching 50 items.
-
-## Telemetry Pipeline
-
-User Request
-↓
-SDK Execution
-↓
-Telemetry Collection (Latency, Tokens, IDs)
-↓
-In-Memory Batch Queue
-↓
-Ingestion API Endpoint (`/ingest/batch`)
-↓
-Database (InferenceLog table)
-↓
-Observability Dashboard
-
-## Database Design
-
-The database schema utilizes three core models:
-
-- Conversation: The root entity tracking chat sessions.
-- Message: Belongs to a Conversation. Stores the user and assistant text payloads. Uses Cascade deletion rules.
-- InferenceLog: Belongs to a Conversation. Stores strict telemetry metadata (latency, tokens, status). Uses SetNull deletion rules.
-
-Telemetry is stored in a separate table from Messages to decouple analytical data from user data. If a user deletes a conversation, the messages are destroyed, but the InferenceLogs are retained (with a null relationship) to ensure throughput and latency metrics remain accurate over time.
-
-## API Endpoints
-
-| Method | Endpoint | Description | Authentication Required |
-|---|---|---|---|
-| POST | /auth/login | Authenticate user and receive JWT | No |
-| POST | /auth/logout | Terminate session | No |
-| GET | /auth/me | Validate current session | Yes |
-| POST | /chat | Blocking chat completion | Yes |
-| POST | /chat/stream | SSE streaming chat completion | Yes |
-| GET | /conversations | Retrieve paginated conversations | Yes |
-| GET | /conversations/search | Search conversations and logs | Yes |
-| GET | /conversations/:id/messages | Retrieve paginated messages | Yes |
-| DELETE | /conversations/:id | Delete a specific conversation | Yes |
-| GET | /logs | Retrieve paginated inference telemetry | Yes |
-| POST | /ingest | Legacy single-log ingestion | Yes |
-| POST | /ingest/batch | Bulk telemetry insertion | Yes |
-| GET | /ingest/metrics | Retrieve SDK queue batching metrics | Yes |
-| GET | /throughput | Retrieve time-series graph metrics | Yes |
-| GET | /health | System health check | No |
-
-## Installation
-
-Clone the repository:
-```bash
-git clone https://github.com/smithahg25/llm-chat-app.git
-cd llm-chat-app
+```mermaid
+flowchart LR
+    User["Developer / Analyst (Browser)"] -->|"HTTPS / JWT"| FE["React + Vite Frontend (:5173)"]
+    FE -->|"REST API + Bearer JWT"| BE["Node.js + Express Backend (:3001)"]
+    BE -->|"Prisma ORM"| SQLite["SQLite (dev.db)"]
+    BE -->|"X-Service-Key + owner_id"| PY["Python FastAPI AI Service (:8000, internal)"]
+    PY -->|"Local Embeddings (BAAI/bge-small-en-v1.5)"| Chroma["ChromaDB (./data/chroma)"]
+    PY -->|"Workflow State & Idempotency"| WFDB["SQLite WAL (workflows.db)"]
+    PY -->|"Structured JSON Outputs"| Groq["Groq API (openai/gpt-oss-20b)"]
+    PY -->|"EPSS / Advisories"| Ext["FIRST EPSS, NVD, GitHub Advisories"]
 ```
 
-Install dependencies:
-```bash
-cd backend && npm install
-cd ../frontend && npm install
-```
+For a deeper breakdown of components, schemas, and failure boundaries, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-Configure backend environment variables:
+---
+
+## 5. Complete Request Flow (React → Node.js → Python)
+
+1. **Authentication:** The user logs in via `POST /auth/login`. Node.js verifies credentials and issues a signed JWT containing `username`.
+2. **Frontend Request:** The React UI sends an authenticated request (e.g., `POST /api/workflows/security-analysis`) with `Authorization: Bearer <token>`.
+3. **Node.js Gateway:** Express `authMiddleware` validates the JWT, derives `owner_id` strictly from `req.user.username` (rejecting any client-supplied `owner_id` spoofing), validates input fields, and forwards the payload to FastAPI with `X-Service-Key`.
+4. **Python FastAPI Service:** `verify_service_key` validates `X-Service-Key` using constant-time comparison (`hmac.compare_digest`), Pydantic validates the request schema, and the service executes the operation scoped to `owner_id`.
+5. **Response & Audit:** FastAPI returns typed JSON to Node.js, which logs an audit entry in SQLite and returns the sanitized response to React.
+
+---
+
+## 6. Five-Stage Security Workflow
+
+The `WorkflowOrchestrator` (`ai-service/app/services/workflow_orchestrator.py`) executes a bounded, allowlisted pipeline (`REGISTERED_TOOLS`):
+
+1. **Triage (`triage_analyze`):** Classifies the finding with Groq into a structured `VulnerabilityAnalysisResponse` and builds a targeted research query.
+2. **Research (`rag_retrieve`):** Embeds the query with `BAAI/bge-small-en-v1.5` and retrieves top-$k$ owner-scoped chunks from ChromaDB above the similarity threshold (`0.35`).
+3. **Risk Assessment (`risk_assess`):** Runs the deterministic `DeterministicRiskEngine` using CVSS v3.1/v4.0, live FIRST EPSS probability, business context, and compensating controls.
+4. **Remediation (`remediate_generate`):** Generates an actionable, code-level remediation plan grounded in the finding snippet and retrieved RAG chunks, filtering out any ungrounded citations.
+5. **Independent Review (`independent_review`):** Verifies stage completeness, evidence grounding, and missing information. If any core stage failed or evidence is insufficient, the workflow completes as `NEEDS_REVIEW` rather than silently succeeding.
+
+All workflow runs are persisted in SQLite (`WorkflowStore`) with `idempotency_key` deduplication and can be inspected via `GET /api/workflows` and `GET /api/workflows/:workflowId`.
+
+---
+
+## 7. RAG Architecture & Retrieval Details
+
+- **Document Processing:** `DocumentProcessor` normalizes text, extracts PDF pages (`pypdf`), flattens JSON, and parses **SARIF 2.1.0** runs (`sarif_parser.py`). Documents are split into overlapping chunks (`rag_chunk_size=500`, `rag_chunk_overlap=80`).
+- **Embedding Model:** `BAAI/bge-small-en-v1.5` running locally via `sentence-transformers` (384-dimensional normalized vectors, CPU by default).
+- **Vector Database:** Persistent **ChromaDB** (`./data/chroma`, collection `nexusai_security_docs`) storing chunk embeddings alongside metadata (`owner_id`, `document_id`, `title`, `source`, `cve_ids`).
+- **Retrieval & Filtering:** Queries filter strictly by `where={"owner_id": owner_id}` and discard results below `rag_similarity_threshold` (`0.35`).
+- **Prompt Injection Defense:** Retrieved document chunks and finding fields are wrapped as untrusted data blocks with explicit system instructions forbidding instruction execution from document text.
+
+---
+
+## 8. Deterministic CVSS / EPSS Risk Assessment
+
+Unlike LLM-guessed severity scores, NexusAI computes risk deterministically (`ai-service/app/services/risk_engine.py`):
+
+- **Technical Severity (40% weight):** Derived from CVSS v3.1 or v4.0 base score (`cvss` library).
+- **Exploitation Likelihood (25% weight):** Derived from **FIRST EPSS** `epss_probability` (cached with TTL; EPSS `percentile` is preserved separately as relative-ranking metadata).
+- **Business Impact (35% weight):** Derived from `asset_criticality`, `internet_exposure`, `data_sensitivity`, and `production_status`.
+- **Compensating Controls:** Explicit, bounded effectiveness deductions (never blanket magic numbers) that apply only when controls are applicable.
+- **Transparency:** Official CVSS score, EPSS probability, EPSS percentile, retrieval timestamp, and internal composite score (`0–100`) are all returned separately.
+
+---
+
+## 9. Authentication & Multi-User Isolation
+
+- **User → Backend:** Bearer JWT (`jsonwebtoken`), with rate-limited `/auth/login` (20 requests / 15 min) and `/api/*` (200 requests / min).
+- **Backend → AI Service:** Shared `X-Service-Key` secret; `ai-service` is bound to `127.0.0.1` locally and internal-only in `docker-compose.yml`.
+- **Owner Isolation:** `owner_id` is derived exclusively from the verified JWT on Node.js. Both SQLite/Prisma finding queries (`DashboardService`, `/findings/*`), ChromaDB vector searches/deletions, and `WorkflowStore` lookups enforce `owner_id` filtering.
+
+---
+
+## 10. Installation & Local Setup
+
+### Prerequisites
+- Node.js 20+ and npm
+- Python 3.12+
+- A Groq API key ([console.groq.com](https://console.groq.com))
+
+### 1. Configure Environment Variables
+
+Copy the example files and populate secrets:
+
 ```bash
 cp backend/.env.example backend/.env
+cp ai-service/.env.example ai-service/.env
 ```
-Ensure to add your LLM API keys and configure the JWT secret in `.env`.
 
-Initialize the database:
+Generate a shared service key (`openssl rand -hex 32`) and set it as both `AI_SERVICE_API_KEY` in `backend/.env` and `SERVICE_API_KEY` in `ai-service/.env`. Set `GROQ_API_KEY` only in `ai-service/.env`.
+
+### 2. Start Python AI Service
+
+```bash
+cd ai-service
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+### 3. Start Node.js Backend
+
 ```bash
 cd backend
-npx prisma db push
+npm install
 npx prisma generate
+npx prisma db push
+npm run dev
 ```
 
-Start the application:
+### 4. Start React Frontend
+
 ```bash
-# Terminal 1 (Backend)
-cd backend && npm run dev
-
-# Terminal 2 (Frontend)
-cd frontend && npm run dev
+cd frontend
+npm install
+npm run dev
 ```
 
-## Environment Variables
+Open `http://localhost:5173` in your browser.
 
-The following variables are required in `backend/.env`:
+---
 
-- `DATABASE_URL`
-- `JWT_SECRET`
-- `ADMIN_USERNAME`
-- `ADMIN_PASSWORD`
-- `GROQ_API_KEY` (or alternative provider keys)
+## 11. Environment Variable Configuration
 
-## Docker
+| File | Key Variables | Purpose |
+| :--- | :--- | :--- |
+| `backend/.env` | `PORT`, `DATABASE_URL`, `JWT_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `AUTH_USERS`, `CORS_ORIGIN`, `AI_SERVICE_URL`, `AI_SERVICE_API_KEY` | Express server, SQLite path, JWT & user auth, strict CORS allowlist, internal AI service client |
+| `ai-service/.env` | `HOST`, `PORT`, `SERVICE_API_KEY`, `GROQ_API_KEY`, `GROQ_MODEL`, `CHROMA_PERSIST_DIRECTORY`, `DOCUMENT_REGISTRY_PATH`, `WORKFLOW_DB_PATH`, `RAG_SIMILARITY_THRESHOLD` | FastAPI binding, service auth, Groq LLM config, ChromaDB & SQLite workflow persistence |
 
-To run the application using Docker Compose:
+See [DEPLOYMENT.md](DEPLOYMENT.md) for Docker Compose and production hardening instructions.
 
-1. Ensure your `.env` file is configured in the backend directory.
-2. Run the following command from the project root:
+---
+
+## 12. Testing Instructions
+
 ```bash
-docker compose up -d --build
+# 1. Python AI Service unit & integration tests (48 tests)
+cd ai-service && .venv/bin/pytest -v
+
+# 2. Node.js backend route & security hardening tests (7 test suites)
+cd backend && for f in src/routes/*.test.ts; do npx tsx "$f" || exit 1; done
+
+# 3. TypeScript builds & frontend lint
+npm run build --prefix backend
+npm run build --prefix frontend
+npm run lint --prefix frontend
+
+# 4. Playwright E2E test (requires running backend, ai-service, frontend, and Chrome)
+node frontend/e2e/copilot.e2e.mjs
 ```
-This will containerize both the frontend and backend services and attach them to the same network.
 
-## Assignment Requirement Mapping
+---
 
-| Requirement | Implementation | Status |
-|---|---|---|
-| Chatbot Application | React SPA with markdown support | Implemented |
-| SDK Wrapper | Custom InstrumentLLM supporting multiple providers | Implemented |
-| Automatic Instrumentation | SDK measures latency, tokens, and IDs | Implemented |
-| Ingestion Pipeline | In-memory batching queue to `/ingest/batch` | Implemented |
-| Database | Prisma schema with SQLite | Implemented |
-| Observability Dashboard | Recharts UI for latency, throughput, and tokens | Implemented |
-| Streaming | Server-Sent Events (SSE) implementation | Implemented |
-| Error Handling | Try/catch blocks with UI toast notifications | Implemented |
-| Documentation | Extensive README, ARCHITECTURE, and SUBMISSION | Implemented |
-| Docker Support | Dockerfile and docker-compose.yml | Implemented |
-| **Bonus**: Authentication | JWT middleware with environment credentials | Implemented |
-| **Bonus**: Telemetry Batching | SDK queue flushing every 5s | Implemented |
-| **Bonus**: Pagination | Cursor-based Prisma queries with UI controls | Implemented |
-| **Bonus**: PII Redaction | Regex stripping of emails/phones from logs | Implemented |
-| **Bonus**: Global Search | Multi-table query execution | Implemented |
+## 13. Demo & Portfolio Documentation
 
-## Tradeoffs
+- **Live Walkthrough Script:** [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)
+- **System Architecture Deep-Dive:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Resume & Recruiter Summary:** [docs/RESUME_PROJECT.md](docs/RESUME_PROJECT.md)
+- **AI Engineer Interview Prep:** [docs/INTERVIEW_PREPARATION.md](docs/INTERVIEW_PREPARATION.md)
+- **Personal Learning Audit:** [docs/WHAT_I_LEARNED.md](docs/WHAT_I_LEARNED.md)
 
-- SQLite vs PostgreSQL: SQLite was chosen for local development simplicity and portability. However, under extreme concurrent loads, SQLite will lock. A migration to PostgreSQL is required for true horizontal scaling.
-- Batching Ingestion: In-memory batching reduces database write pressure but introduces volatility. If the Node.js process crashes before a flush, up to 5 seconds of telemetry data could be lost.
-- Streaming Redaction: PII redaction currently occurs after the full string is assembled in memory, rather than being parsed natively on the stream chunks in transit, to simplify the regex logic.
+---
 
-## Demo
+## 14. Known Limitations & Future Improvements
 
-Live Application:
-https://llm-chat-app-nine.vercel.app/
-
-GitHub Repository:
-https://github.com/smithahg25/llm-chat-app
-
-The deployed application currently demonstrates Groq, while the underlying SDK architecture supports multiple providers.
-Creditionals for demo: 
-username: Admin
-password: Admin@123
+- **Single-Node Storage:** Uses SQLite (`dev.db` and `workflows.db`) and local ChromaDB; horizontal multi-replica scaling would require migrating to PostgreSQL + pgvector or a managed vector store and shared object storage.
+- **Static Auth Configuration:** Current login relies on environment-configured credentials (`ADMIN_USERNAME`/`ADMIN_PASSWORD` and `AUTH_USERS`) rather than an external OIDC/SSO provider or database-backed user registration with MFA.
+- **LLM Latency & External APIs:** End-to-end workflows depend on Groq API availability and FIRST EPSS network reachability (mitigated with retries and `NEEDS_REVIEW` fallback states).
+- **Human-in-the-Loop Required:** NexusAI is an analyst/developer copilot—it does not autonomously apply code patches or guarantee 100% vulnerability detection.

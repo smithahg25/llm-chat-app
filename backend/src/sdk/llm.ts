@@ -157,7 +157,7 @@ export class InstrumentLLM {
         const mappedMessages = messages.map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }));
         if (onChunk) {
            const stream = await groq.chat.completions.create({
-             model: model || 'llama-3.3-70b-versatile',
+             model: model || 'openai/gpt-oss-120b',
              messages: mappedMessages,
              stream: true,
            }, { signal: abortSignal });
@@ -172,7 +172,7 @@ export class InstrumentLLM {
            }
         } else {
            const res = await groq.chat.completions.create({
-             model: model || 'llama-3.3-70b-versatile',
+             model: model || 'openai/gpt-oss-120b',
              messages: mappedMessages,
            });
            responseText = res.choices[0]?.message?.content || '';

@@ -1,0 +1,16 @@
+{
+  "name": "ai-product-security-copilot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI Product Security Copilot - Defensive Vulnerability Analysis & Production RAG Pipeline",
+  "scripts": {
+    "build": "npm run build --prefix backend && npm run build --prefix frontend",
+    "build:backend": "npm run build --prefix backend",
+    "build:frontend": "npm run build --prefix frontend",
+    "dev": "npm run dev --prefix backend",
+    "dev:backend": "npm run dev --prefix backend",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "test:rag": "npx -y tsx backend/src/rag/__tests__/run_tests.ts"
+  }
+}
+

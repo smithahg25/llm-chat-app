@@ -55,3 +55,81 @@ model InferenceLog {
   @@index([timestamp])
   @@index([requestId])
 }
+
+model SecurityFinding {
+  id                   String     @id @default(uuid())
+  findingId            String     @unique
+  title                String
+  description          String
+  severity             String     // CRITICAL, HIGH, MEDIUM, LOW, INFO
+  status               String     // OPEN, TRIAGED, RESOLVED, FALSE_POSITIVE
+  source               String     // SAST, DEPENDENCY, API, MANUAL
+  ruleId               String?
+  cwe                  String?
+  cve                  String?
+  file                 String?
+  line                 Int?
+  codeSnippet          String?
+  repository           String?
+  branch               String?
+  createdAt            DateTime   @default(now())
+  assignedUser         String?
+  aiAnalysis           String?    // JSON string summarizing AI analysis
+  aiConfidence         Float?
+  aiConfidenceReason   String?
+  remediation          String?
+  humanDecision        String?    // ACCEPTED, REJECTED, MODIFIED
+  humanDecisionBy      String?
+  humanDecisionAt      DateTime?
+  auditLogs            AuditLog[]
+
+  @@index([severity])
+  @@index([status])
+  @@index([source])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id          String           @id @default(uuid())
+  findingId   String?
+  userId      String
+  action      String           // FINDING_CREATED, TRIAGE_GENERATE, SEVERITY_CHANGED, DECISION_ACCEPTED, DECISION_REJECTED, MARK_FALSE_POSITIVE
+  details     String           // JSON payload details
+  timestamp   DateTime         @default(now())
+  finding     SecurityFinding? @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@index([findingId])
+  @@index([timestamp])
+  @@index([userId])
+}
+
+model SecurityKnowledgeDoc {
+  id          String          @id @default(uuid())
+  title       String
+  source      String          // OWASP, CWE, CVE, INTERNAL_POLICY, MANUAL
+  category    String
+  cwe         String?
+  cve         String?
+  version     String?
+  fileType    String          @default("TXT") // PDF, Markdown, TXT, JSON
+  status      String          @default("INDEXED") // PENDING, INDEXED, FAILED
+  uploadedAt  DateTime        @default(now())
+  chunks      SecurityChunk[]
+
+  @@index([category])
+  @@index([uploadedAt])
+}
+
+model SecurityChunk {
+  id          String               @id @default(uuid())
+  documentId  String
+  content     String
+  chunkIndex  Int
+  metadata    String?              // JSON metadata (page, section, CWE/CVE, title, etc)
+  embedding   String?              // JSON float array vector representation
+  document    SecurityKnowledgeDoc @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+}
+
+

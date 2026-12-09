@@ -42,5 +42,6 @@
     "skipLibCheck": true,
   },
   "include": ["src/**/*"],
-  "exclude": ["**/*.test.ts"]
+  "exclude": ["dist", "node_modules"]
 }
+
